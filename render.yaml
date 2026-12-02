@@ -1,0 +1,74 @@
+services:
+  - type: web
+    name: jyrac-bot
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free            # 現行のプランに合わせる
+    # 重要: 自動デプロイは切る。デプロイのたびに、新しい wrapped token と NetBird のキーが要るので、
+    # デプロイは、必ず、Actions（deploy-secrets.yml）から起動する。
+    autoDeploy: false
+    envVars:
+      # ---- NetBird / OpenBao ----
+      # NB_SETUP_KEY と OPENBAO_WRAPPED_TOKEN は、deploy-secrets.yml が、デプロイのたびに作って渡すので、ここには書かない。
+      - key: OPENBAO_NB_ADDR
+        value: "https://100.125.124.43:8210"
+      # ---- Discord ブローカー（discord-secretless）----
+      # ブローカーの固定ピア（NetBird の IPv4:ポート）と、証明書の名前。Discord へは、ここ経由で出る（openbao/entrypoint.sh）。
+      # DISCORD_TOKEN（署名つきの資格情報 sdc1.…）は、deploy-secrets.yml が、デプロイのたびに作って渡すので、ここには書かない。
+      - key: BROKER_NB_ADDR
+        value: "100.125.240.250:8210"
+      - key: BROKER_HOSTNAME
+        value: "discord-broker.netbird.cloud"
+      # ---- 秘密ではない設定値（値は、ダッシュボードで入れる）----
+      # 秘密（Firebase、Gemini など）は、OpenBao の kv/secrets/jyrac-bot/config から、Agent が入れる（openbao/agent.hcl）。
+      - key: ADMIN_USER_ID
+        sync: false
+      - key: PUBLIC_URL
+        sync: false
+      # GAS が使うサービスアカウントのメールアドレス（付与書の署名者。Worker の ALLOWED_EMAILS と同じ値）
+      - key: GAS_SA_EMAIL
+        sync: false
+      - key: TARGET_GUILD_ID
+        sync: false
+      - key: RELATED_GUILD_ID
+        sync: false
+      - key: BUREAU_CHANNEL_ID
+        sync: false
+      - key: BUREAU_GUILD_ID
+        sync: false
+      - key: BUREAU_ROLE_ID
+        sync: false
+      - key: REMINDER_CHANNEL_ID
+        sync: false
+      - key: FORM_ADMIN_ROLE_ID_JYRAC
+        sync: false
+      - key: FORM_ADMIN_ROLE_ID_NSF
+        sync: false
+      - key: FORM_BASE_URL
+        sync: false
+      - key: FORM_ENTRY_DISCORD_ID
+        sync: false
+      - key: FORM_ENTRY_SERVER_NAME
+        sync: false
+      - key: FORM_GUILD_ID_JYRAC
+        sync: false
+      - key: FORM_GUILD_ID_NSF
+        sync: false
+      - key: FORM_TICKET_CHANNEL_ID
+        sync: false
+      - key: FORM_TICKET_WEBHOOK_ID
+        sync: false
+      - key: GEMINI_MODEL
+        sync: false
+      - key: GOOGLE_DRIVE_FOLDER_ID
+        sync: false
+      - key: GOOGLE_SHEET_ID
+        sync: false
+      # ---- /ip-allow（ゲートの一時許可。commands/ipAllow.js）----
+      # どれかが空なら、コマンドは「設定されていません」と返して、何もしない。
+      - key: GATE_GUILD_ID
+        sync: false
+      - key: GATE_ROLE_ID
+        sync: false
+      - key: GATE_ALLOW_URL     # 例 https://gate-allow.jyrac.stki.org
+        sync: false
