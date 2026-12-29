@@ -16,7 +16,6 @@
 6. [環境変数・OpenBaoシークレット・GitHub設定一覧](#6-環境変数openbaoシークレットgithub設定一覧)
 7. [【逆引き】やりたいこと別・修正＆運用ガイド](#7-逆引きやりたいこと別修正運用ガイド)
 8. [CI/CD・死活監視（Watchdog）・自動更新（Renovate）](#8-cicd死活監視watchdog自動更新renovate)
-9. [【重要】コード解析で判明した注意点・セキュリティ確認事項](#9-重要コード解析で判明した注意点セキュリティ確認事項)
 
 ---
 
@@ -346,31 +345,3 @@ npm start
 | **`watchdog.yml`**<br/>(`JyracBOT health watchdog`) | 外部cron（Cloudflare Worker等）からの `workflow_dispatch` | Render上の `/health` を最大3回チェックし、応答なし/`503` 等の異常を検知すると自動で `deploy-secrets.yml` を起動して使い捨てトークンを再発行・復旧させます（連続暴走防止のため前回デプロイから15分以内はスキップ）。 |
 | **`verify-update.yml`**<br/>(`Verify and auto-merge dependency update`) | Renovate PR の作成・更新時、および6時間ごとの定期再試行 | Renovateが作成した `Dockerfile` 更新PRを検査します。`BAO_VERSION` / `NETBIRD_VERSION` は先行カナリア環境（`vaultwarden`）で20時間以上無事稼働していることを確認した上でRenderにテストデプロイし、`/health` が4回連続 `200` なら自動Squashマージ、失敗なら即 `main` にロールバックしてPRを閉じます。 |
 | **`trivy.yml`**<br/>(`Trivy scan`) | 6時間ごと、`Dockerfile`/`package*.json` 変更時、デプロイ完了後 | Dockerイメージをビルドして Trivy で `HIGH` / `CRITICAL`（修正版あり）の脆弱性を検査します。GitHub Actions Cache で通知済みCVEを記録し、**新規の脆弱性が出たときだけ** Discord Webhook に通知します。 |
-
----
-
-## 9. 【重要】コード解析で判明した注意点・セキュリティ確認事項
-
-現行コードベースを精査した結果、今後の運用・改修時に把握しておくべき重要なポイントが4点あります。
-
-### ① 【要確認】`/role-expiry` と `/welcome` が一般メンバーでも実行可能な設定になっている
-- **箇所**: `config.js` 6行目 `PUBLIC_COMMANDS`、および `commands/roleExpiry.js`・`commands/welcome.js`
-- **現象**: `PUBLIC_COMMANDS` に `'role-expiry'` と `'welcome'` が含まれているため、`index.js`（618行目）の `hasCommandAccess()` チェックがスキップされます。同じ `PUBLIC_COMMANDS` 内の `/ip-allow` はファイル内部でサーバー＆ロール判定を行っていますが、`/role-expiry` と `/welcome` には実行者の権限チェック（および `SlashCommandBuilder` の `.setDefaultMemberPermissions(...)`）がありません。
-- **影響**: Discordサーバー側の「サーバー設定 ＞ 連携サービス ＞ JyracBOT」でコマンド権限を手動制限していない限り、**一般のサーバー参加者が誰でも歓迎チャンネル設定を書き換えたり、期限付きロール自動解除を設定・実行できてしまいます**。
-- **推奨修正方法**: 管理者（`command_access` 登録者）のみに使わせたい場合は、`config.js` の `PUBLIC_COMMANDS` から `'role-expiry'` と `'welcome'` を削除するだけで、他の管理コマンドと同じく許可制に統一できます。
-
-### ② `/help` コマンドの選択肢に一部コマンドが未掲載
-- **箇所**: `commands/messaging.js`（147〜181行目）および `interactions/handlers.js`（580〜609行目）
-- **現象**:
-  - `interactions/handlers.js` の `helpTexts` には `h_recruit`（`/recruit`）と `h_inviteguard`（`/invite-guard`）の説明文が用意されていますが、`commands/messaging.js` のプルダウンメニュー（`select1` / `select2`）に選択肢が追加されていないため、ユーザーが閲覧できません。
-  - また、後から追加された `/role-expiry`, `/welcome`, `/form`, `/ip-allow` は説明文・選択肢ともに未登録です。必要に応じて追加してください。
-
-### ③ ハードコードされている除外・既定IDについて
-以下の箇所には特定のサーバーIDやチャンネルIDがコード内に直接記載されています。サーバー移転時などは併せて確認してください。
-- `index.js` 71行目: `LOG_EXCLUDED_GUILD_IDS`（特定サーバーでのコマンド実行ログ出力を除外するSet）
-- `utils/formTicket.js` 14〜18行目: `FORM_TICKET_CHANNEL_ID` と `FORM_TICKET_WEBHOOK_ID` のフォールバック既定値
-- `config.js` 13行目: `VC_AUTO_EXPORT_CHANNEL_ID`（分離済み `vcAuto` 用の残置定数）
-
-### ④ Express Webサーバーは `/health` 専用（外部Webhook受信口は無し）
-- `index.js`（28〜61行目）の Express サーバーはセキュリティ強化のため `GET /` と `GET /health` のみを受け付け、それ以外のパス・メソッドはすべて `404` を返します。
-- Googleフォーム連動（`formTicket`）も HTTP エンドポイントで受けるのではなく、**GAS から Discord Webhook に投稿されたメッセージを Bot が Gateway 経由で検知する設計**になっており、外部からのHTTP攻撃面を極小化しています。
